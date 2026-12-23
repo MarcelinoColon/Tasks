@@ -5,12 +5,16 @@ using Domain.Entities;
 using Domain.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using ProcessQueue;
+using ProcessQueue.Strategies;
 
 var services = new ServiceCollection();
 
 services.AddSingleton<ItemMemoryRepository>();
 services.AddSingleton<ISave>(sp => sp.GetRequiredService<ItemMemoryRepository>());
 services.AddSingleton<IGet>(sp => sp.GetRequiredService<ItemMemoryRepository>());
+services.AddSingleton<ITaskStrategy, HttpTaskStrategy>();
+services.AddSingleton<ITaskStrategy>(new FileTaskStrategy(FindRepoRoot(AppContext.BaseDirectory)));
+services.AddSingleton<ITaskStrategy, ConsoleTaskStrategy>();
 services.AddSingleton<IQueue, TaskProcessQueue>();
 
 services.AddTransient<GetUseCase>();
@@ -35,10 +39,17 @@ while (true)
             var name = Console.ReadLine() ?? string.Empty;
             Console.Write("Data: ");
             var data = Console.ReadLine() ?? string.Empty;
+            var types = Enum.GetValues<TaskType>();
+            for (var i = 0; i < types.Length; i++)
+                Console.WriteLine($"{i + 1}. {types[i]}");
+            Console.Write("Seleccione el tipo: ");
 
             try
             {
-                var taskItem = new TaskItem(Guid.NewGuid(), name, false, data, TaskType.HTTP);
+                if (!int.TryParse(Console.ReadLine(), out var option) || option < 1 || option > types.Length)
+                    throw new ArgumentException("El tipo de tarea no es válido.");
+
+                var taskItem = new TaskItem(Guid.NewGuid(), name, false, data, types[option - 1]);
                 await saveUseCase.ExecuteAsync(taskItem);
                 Console.WriteLine("Tarea creada.");
             }
@@ -61,4 +72,13 @@ while (true)
             Console.WriteLine("Opción no válida.");
             break;
     }
+}
+
+static string FindRepoRoot(string startDirectory)
+{
+    var directory = new DirectoryInfo(startDirectory);
+    while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Tasks.slnx")))
+        directory = directory.Parent;
+
+    return directory?.FullName ?? Directory.GetCurrentDirectory();
 }

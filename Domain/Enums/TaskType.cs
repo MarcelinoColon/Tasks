@@ -2,5 +2,7 @@ namespace Domain.Enums;
 
 public enum TaskType
 {
-    HTTP
+    HTTP,
+    File,
+    CONSOLE
 }

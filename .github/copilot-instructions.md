@@ -5,9 +5,9 @@
 This is a small .NET 10 console application for creating and listing in-memory tasks. The solution is an intentionally separated, dependency-inverted application:
 
 - `Domain` contains `TaskItem` and `TaskType`; it has no project dependencies.
-- `Application` contains the `GetUseCase` and `SaveUseCase` classes plus the `IGet`, `ISave`, and `IQueue` interfaces. It depends only on `Domain`.
+- `Application` contains the `GetUseCase` and `SaveUseCase` classes plus the `IGet`, `ISave`, `IQueue`, and `ITaskStrategy` interfaces. It depends only on `Domain`.
 - `Data` implements `IGet` and `ISave` with `ItemMemoryRepository`, a process-local list protected by a `SemaphoreSlim`.
-- `ProcessQueue` implements `IQueue`; `TaskProcessQueue` writes the task to an unbounded `Channel<TaskItem>` and a background worker reads it, writes the task data to console output and, for `TaskType.HTTP` tasks, sends a GET request to the URL in `Data`. Other task types throw `NotSupportedException` from `EnqueueAsync`.
+- `ProcessQueue` implements `IQueue`; `TaskProcessQueue` writes the task to an unbounded `Channel<TaskItem>` and a background worker reads it, writes the task data to console output, executes it through the `ITaskStrategy` registered for its `TaskType`, and saves it through `ISave` when the strategy returns `true`. Task types without a registered strategy throw `NotSupportedException` from `EnqueueAsync`. `Strategies/HttpTaskStrategy` handles `TaskType.HTTP` by sending a GET request to the URL in `Data`, `Strategies/FileTaskStrategy` handles `TaskType.File` by writing `Data` to `<Name>.txt` in the directory passed to its constructor, and `Strategies/ConsoleTaskStrategy` handles `TaskType.CONSOLE` by writing `Name` and `Data` to the console. `ConsoleApp/Program.cs` passes the repository root to the file strategy, found by walking up from `AppContext.BaseDirectory` to the folder containing `Tasks.slnx`.
 - `ConsoleApp` is the composition root and executable. `Program.cs` registers dependencies with `Microsoft.Extensions.DependencyInjection`, resolves the use cases, and runs the interactive menu.
 
 The dependency direction is: `ConsoleApp` -> `Application`/`Data`/`ProcessQueue`/`Domain`; `Application` -> `Domain`; `Data` and `ProcessQueue` implement interfaces declared in `Application`.

@@ -7,20 +7,21 @@ namespace ProcessQueue;
 
 public class TaskProcessQueue : IQueue, IAsyncDisposable
 {
-    private static readonly HttpClient _httpClient = new();
     private readonly Channel<TaskItem> _channel = Channel.CreateUnbounded<TaskItem>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ISave _save;
+    private readonly IReadOnlyDictionary<TaskType, ITaskStrategy> _strategies;
     private readonly Task _worker;
 
-    public TaskProcessQueue(ISave save)
+    public TaskProcessQueue(ISave save, IEnumerable<ITaskStrategy> strategies)
     {
         _save = save;
+        _strategies = strategies.ToDictionary(strategy => strategy.Type);
         _worker = Task.Run(ProcessAsync);
     }
 
     public async Task EnqueueAsync(TaskItem taskItem)
     {
-        if (taskItem.Type != TaskType.HTTP)
+        if (!_strategies.ContainsKey(taskItem.Type))
             throw new NotSupportedException($"Task type '{taskItem.Type}' is not supported.");
 
         await _channel.Writer.WriteAsync(taskItem);
@@ -34,7 +35,7 @@ public class TaskProcessQueue : IQueue, IAsyncDisposable
             {
                 await Console.Out.WriteLineAsync(taskItem.Data);
 
-                if (await SendGetRequestAsync(taskItem.Data))
+                if (await _strategies[taskItem.Type].ExecuteAsync(taskItem))
                 {
                     taskItem.Status = true;
                     await _save.SaveAsync(taskItem);
@@ -51,12 +52,5 @@ public class TaskProcessQueue : IQueue, IAsyncDisposable
     {
         _channel.Writer.TryComplete();
         await _worker;
-    }
-
-    private async Task<bool> SendGetRequestAsync(string url)
-    {
-        using var response = await _httpClient.GetAsync(url);
-        await Console.Out.WriteLineAsync($"Status code: {(int)response.StatusCode} {response.StatusCode}");
-        return response.IsSuccessStatusCode;
     }
 }
